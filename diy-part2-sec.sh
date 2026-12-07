@@ -27,6 +27,21 @@ sed -i \
 grep -q '^CONFIG_CFG80211_WEXT=y' target/linux/generic/config-6.12 || \
   echo 'CONFIG_CFG80211_WEXT=y' >> target/linux/generic/config-6.12
 
+# KFENCE + DEBUG_LIST（2026-12-07）：t7 内核 panic 定案为 RCU 回调指针损坏
+# （SP/PC alignment exception, rcu_core 执行垃圾函数指针）= 内核内存损坏，
+# 凶手未知（推测 out-of-tree mt76 栈在 monitor+deauth 并发下 UAF）。装低开销
+# 抓现行检测器：KFENCE 采样式 slab UAF 检测，命中即打印 alloc/free 完整栈；
+# DEBUG_LIST O(1) 开销，list_head 被写坏时当场报。25.12 的 Config-kernel.in
+# 没暴露 KERNEL_KFENCE 开关，按 WEXT 同款姿势直接改内核配置种子。
+# 注意：arm64 已 select HAVE_ARCH_KFENCE；mediatek/filogic 目标无覆盖；
+# 无线栈保持与现役固件同版（6.18.55-r2），保证 UAF 报告对应真实案发现场。
+sed -i 's|^# CONFIG_KFENCE is not set|CONFIG_KFENCE=y|' target/linux/generic/config-6.12
+grep -q '^CONFIG_KFENCE=y' target/linux/generic/config-6.12 || \
+  echo 'CONFIG_KFENCE=y' >> target/linux/generic/config-6.12
+sed -i 's|^# CONFIG_DEBUG_LIST is not set|CONFIG_DEBUG_LIST=y|' target/linux/generic/config-6.12
+grep -q '^CONFIG_DEBUG_LIST=y' target/linux/generic/config-6.12 || \
+  echo 'CONFIG_DEBUG_LIST=y' >> target/linux/generic/config-6.12
+
 # 自带源码包（官方 feed 已淘汰，配方在仓库 custom-packages/ 下）
 rm -rf package/custom
 mkdir -p package/custom
