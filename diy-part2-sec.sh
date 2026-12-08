@@ -42,6 +42,21 @@ sed -i 's|^# CONFIG_DEBUG_LIST is not set|CONFIG_DEBUG_LIST=y|' target/linux/gen
 grep -q '^CONFIG_DEBUG_LIST=y' target/linux/generic/config-6.12 || \
   echo 'CONFIG_DEBUG_LIST=y' >> target/linux/generic/config-6.12
 
+# 上面新开的符号会带出种子未枚举的子符号（KFENCE_NUM_OBJECTS /
+# KFENCE_SAMPLE_INTERVAL 等）。OpenWrt 的 Kernel/Configure 只合并种子进
+# .config 然后靠内核 syncconfig——种子没枚举的新符号会被交互询问
+# （openwrt#11625 同款），CI 无 stdin 直接 syncconfig Error 1
+# （47811520573 实炸）。在 Kernel/Configure 的 cmp/cp（.config.set→.config）
+# 之后、headers_install 之前插一次 olddefconfig：新符号静默落成默认值，
+# 后续 syncconfig 无东西可问。对上游 HEAD 滚动跟随的通用免疫。
+# 注意锚点行唯一（INSTALL_HDR_PATH 全文件 1 处），插桩失败即退出。
+sed -i 's|^\t\$(_SINGLE) \[ -d \$(LINUX_DIR)/user_headers \]|\t$(_SINGLE)$(KERNEL_MAKE) olddefconfig\n\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ]|' \
+  include/kernel-defaults.mk
+grep -q '$(KERNEL_MAKE) olddefconfig' include/kernel-defaults.mk || {
+  echo "kernel-defaults.mk olddefconfig 插桩失败" >&2
+  exit 1
+}
+
 # 自带源码包（官方 feed 已淘汰，配方在仓库 custom-packages/ 下）
 rm -rf package/custom
 mkdir -p package/custom
